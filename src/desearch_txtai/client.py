@@ -13,6 +13,7 @@ class DesearchClient:
     """Authenticate with an explicit key or DESEARCH_API_KEY."""
 
     BASE_URL = "https://api.desearch.ai"
+    SEARCH_COUNTS = (10, 15, 20)
     TOOLS = ["web", "twitter", "arxiv", "wikipedia", "hackernews", "reddit"]
 
     def __init__(self, api_key: str | None = None, timeout: float = 30):
@@ -43,19 +44,25 @@ class DesearchClient:
         except ValueError:
             raise DesearchError("Desearch API returned invalid JSON.") from None
 
+    def search(self, query: str, count: int = 10):
+        """Return the raw Search API response for a supported result count."""
+        if not isinstance(count, int) or count not in self.SEARCH_COUNTS:
+            raise ValueError("count must be 10, 15 or 20.")
+        return self._request("POST", "/search", json={"query": query, "count": count})
+
     def web(self, query: str, start: int = 0):
         """Search the web, starting at the supplied result offset."""
         return self._request("GET", "/web", params={"query": query, "start": start})
 
     def ai(self, prompt: str, count: int = 10, result_type: str = "LINKS_WITH_SUMMARIES"):
-        """Search all supported sources without streaming."""
+        """Non-streaming AI Search for existing customers."""
         return self._request("POST", "/desearch/ai/search", json={
             "prompt": prompt, "tools": self.TOOLS.copy(), "count": count,
             "streaming": False, "result_type": result_type,
         })
 
     def links(self, prompt: str, count: int = 10):
-        """Search for web links."""
+        """AI Search web links for existing customers."""
         return self._request("POST", "/desearch/ai/search/links/web", json={
             "prompt": prompt, "tools": ["web"], "count": count,
         })

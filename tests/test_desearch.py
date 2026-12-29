@@ -23,6 +23,7 @@ def http(monkeypatch):
 
 
 @pytest.mark.parametrize("mode,method,path,payload", [
+    ("search", "POST", "/search", {"query": "hello", "count": 10}),
     ("web", "GET", "/web", {"query": "hello", "start": 0}),
     ("ai", "POST", "/desearch/ai/search", {
         "prompt": "hello", "tools": DesearchClient.TOOLS, "count": 1,
@@ -45,6 +46,50 @@ def test_modes(http, mode, method, path, payload):
         headers={"Authorization": "Bearer test-secret"}, timeout=7,
         allow_redirects=False, **{"params" if method == "GET" else "json": payload},
     )
+
+
+@pytest.mark.parametrize("limit,count", [(1, 10), (10, 10), (11, 15), (15, 15), (16, 20), (20, 20), (21, 20)])
+def test_search_limits_and_highlights(http, limit, count):
+    request, response = http
+    response.json.return_value = {"results": [
+        {"title": "Page", "url": "https://example.org", "highlights": ["First.", "Second."]}
+    ] * count}
+    results = Desearch()("hello", mode="search", limit=limit)
+    assert request.call_args.kwargs["json"] == {"query": "hello", "count": count}
+    assert len(results) == min(limit, count)
+    assert results[0] == {"title": "Page", "url": "https://example.org", "snippet": "First. Second."}
+
+
+@pytest.mark.parametrize("mode", ["ai", "links"])
+def test_legacy_snippets(http, mode):
+    http[1].json.return_value = {"results": [
+        {"title": "Page", "highlights": ["Passage"]},
+        {"title": "Second", "summary": "Summary", "highlights": ["Passage"]},
+    ]}
+    results = Desearch()("hello", mode=mode)
+    assert [result["snippet"] for result in results] == ["", "Summary"]
+
+
+def test_search_batch(http):
+    request, response = http
+    response.json.side_effect = [
+        {"results": [{"title": "Page", "highlights": None}]},
+        {"results": []},
+    ]
+    assert Desearch()(["one", "two"], mode="search") == [
+        [{"title": "Page", "url": "", "snippet": ""}], []
+    ]
+    assert [call.kwargs["json"]["query"] for call in request.call_args_list] == ["one", "two"]
+
+
+def test_search_client(http):
+    request, response = http
+    client = DesearchClient()
+    assert client.search("hello", count=15) == response.json.return_value
+    assert request.call_args.kwargs["json"] == {"query": "hello", "count": 15}
+    with pytest.raises(ValueError, match="count"):
+        client.search("hello", count=12)
+    assert request.call_count == 1
 
 
 def test_batches(http):
@@ -81,11 +126,12 @@ def test_client_options(http):
 
 
 @pytest.mark.parametrize("status", [302, 401, 429, 500])
-def test_http_errors(http, status):
+@pytest.mark.parametrize("mode", ["web", "search"])
+def test_http_errors(http, status, mode):
     http[1].status_code = status
     http[1].text = "test-secret"
     with pytest.raises(DesearchError, match=f"HTTP {status}") as error:
-        Desearch()("hello")
+        Desearch()("hello", mode=mode)
     assert "test-secret" not in str(error.value)
 
 
