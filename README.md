@@ -1,85 +1,90 @@
 # desearch-txtai
 
-A small Desearch search pipeline and agent tool for txtai. Uses
-[the Desearch API](https://api.desearch.ai). Python 3.10 or newer is required.
+Use the Desearch Search API in a txtai pipeline. The package also includes
+web search tools for txtai agents. Python 3.10 or newer is required.
 
 ## Install
 
-```bash
-pip install git+https://github.com/Desearch-ai/desearch-txtai
-# From this checkout:
-pip install -e '.[test]'
-```
-
-## API key
+From a checkout of [desearch-txtai](https://github.com/Desearch-ai/desearch-txtai),
+run the following command in your virtual environment.
 
 ```bash
-export DESEARCH_API_KEY='your-api-key'
+pip install .
 ```
 
-Get a key from Desearch. You can also pass `api_key` directly to `Desearch`,
-`DesearchClient`, or `DesearchTool`. Keys are never included in package error
-messages. Requests have a configurable timeout in seconds (default: 30).
+Set `DESEARCH_API_KEY` in your environment with a key from Desearch. You can
+also pass `api_key` directly to `Desearch`, `DesearchClient`, or `DesearchTool`.
+Requests have a configurable timeout in seconds (default 30).
 
-## Pipeline
+## Search API
 
 ```python
 from desearch_txtai import Desearch
 
 search = Desearch(timeout=30)
-print(search("semantic search", limit=5))
-print(search(["vector search", "knowledge graphs"], mode="web", limit=3))
-print(search("recent research on retrieval", mode="ai", limit=5))
-print(search("semantic search documentation", mode="links", limit=5))
-print(search("semantic search", mode="x", limit=5))
+results = search("txtai semantic search", mode="search", limit=5)
+for result in results:
+    print(result["title"], result["url"])
+    print(result["snippet"])
 ```
 
-Each result has `title`, `url`, and `snippet` string fields. Missing fields
-are empty strings. A string query returns a list of results; a list of queries
-returns a list of result lists. Web mode fetches the first page and returns
-up to `limit` results without automatic pagination. Other modes send `limit`
-as the API count. Empty or unrecognized response envelopes return an empty list.
+Each result has `title`, `url`, and `snippet` string fields. The pipeline joins
+matching passages from `highlights` into the snippet. Missing fields are empty
+strings. A list of queries returns a list of result lists in the same order.
 
-For raw responses, use `DesearchClient().web(query, start=0)`, `.ai(prompt,
-count=10, result_type="LINKS_WITH_SUMMARIES")`, `.links(prompt, count=10)`, or
-`.x(query, count=10)`. Failed requests raise `DesearchError` with the HTTP
-status when available. Transport failures and invalid JSON also raise this error.
+The [Search API](https://api.desearch.ai/openapi.json) accepts counts of 10,
+15, or 20. The pipeline requests the smallest count that covers `limit`, up
+to 20, and trims the results to `limit`. The example requests 10 results and
+shows up to 5. For the raw response, use `DesearchClient().search(query, count=10)`.
+
+## Other pipeline modes
+
+- `web` remains the default. It fetches the first page and returns up to
+  `limit` results. Use `DesearchClient().web(query, start=0)` for a raw page.
+- `x` searches X posts and sends `limit` as the count. The raw method is
+  `DesearchClient().x(query, count=10)`.
+
+### AI Search compatibility for existing customers only
+
+Existing customers can keep using `ai` for non-streaming AI Search and
+`links` for web links. Both send `limit` as the count. The corresponding
+client methods are `ai(prompt, count=10, result_type="LINKS_WITH_SUMMARIES")`
+and `links(prompt, count=10)`.
+
+## Errors
+
+Empty or unrecognized response envelopes return an empty list. Failed
+requests raise `DesearchError` with the HTTP status when available. Transport
+failures and invalid JSON also raise this error.
 
 ## Agent tool
 
-Install txtai's agent dependencies first:
+Install txtai's agent dependencies from the checkout.
 
 ```bash
-pip install "desearch-txtai[agent] @ git+https://github.com/Desearch-ai/desearch-txtai"
+pip install '.[agent]'
 ```
 
 ```python
-from txtai import Agent
 from desearch_txtai import DesearchTool, desearch_search
 
-agent = Agent(
-    tools=[desearch_search],
-    llm="Qwen/Qwen3-0.6B",
-    max_steps=5,
-)
-print(agent("Find sources explaining semantic search and cite their URLs."))
-
-# Alternatively, configure a key and timeout on the helper:
-tool = DesearchTool(timeout=60)  # Optional: api_key="your-api-key"
-agent = Agent(tools=[tool], llm="Qwen/Qwen3-0.6B", max_steps=5)
+tools = [desearch_search]
+# To configure the timeout or supply an explicit key, use the tool object.
+configured_tools = [DesearchTool(timeout=60)]
 ```
 
-Both tools accept `query` and optional `limit` (default: 5) and return a JSON
-string of search results. Agent execution requires an LLM configured for your
-environment and may download model weights.
+Pass either list as `tools` to a txtai `Agent` with your configured language
+model. Both tools use web mode, accept `query` and optional `limit` (default 5)
+and return a JSON string of search results.
 
 ## Tests
 
 ```bash
+pip install -e '.[test]'
 pytest
 ```
 
-Unit tests mock HTTP and require no network. `tests/test_live.py` is skipped
-unless `DESEARCH_API_KEY` is set; when enabled it makes a billable API request.
+Unit tests mock HTTP and require no network. With `DESEARCH_API_KEY` set,
+the suite also makes a billable live request for each of the web and search modes.
 
 MIT licensed. Copyright 2026 Desearch.

@@ -8,8 +8,9 @@ from desearch_txtai import Desearch
 
 
 @pytest.mark.skipif(not os.getenv("DESEARCH_API_KEY"), reason="DESEARCH_API_KEY is not set")
-def test_live_web():
-    results = Desearch()("txtai semantic search", limit=2)
+@pytest.mark.parametrize("mode", ["web", "search"])
+def test_live(mode):
+    results = Desearch()("txtai semantic search", mode=mode, limit=2)
     assert results
     assert len(results) <= 2
     assert all(set(result) == {"title", "url", "snippet"} for result in results)
